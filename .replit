@@ -7,10 +7,6 @@ channel = "stable-25_05"
 expertMode = true
 
 [[ports]]
-localPort = 5000
-externalPort = 5000
-
-[[ports]]
 localPort = 8081
 externalPort = 80
 
@@ -26,10 +22,6 @@ author = "agent"
 task = "workflow.run"
 args = "Expo development server"
 
-[[workflows.workflow.tasks]]
-task = "workflow.run"
-args = "Backend API"
-
 [[workflows.workflow]]
 name = "Expo development server"
 author = "agent"
@@ -42,20 +34,7 @@ task = "shell.exec"
 args = "npx expo start --web --port 8081"
 waitForPort = 8081
 
-[[workflows.workflow]]
-name = "Backend API"
-author = "agent"
-
-[[workflows.workflow.tasks]]
-task = "shell.exec"
-args = "npm run api:dev"
-waitForPort = 5000
-
-[workflows.workflow.metadata]
-outputType = "console"
-
 [userenv]
 
 [userenv.shared]
 EXPO_PUBLIC_API_URL = "http://10.0.2.2:5000"
-PORT = "5000"

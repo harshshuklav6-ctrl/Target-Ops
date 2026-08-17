@@ -1,11 +1,7 @@
-import { Router, type IRouter } from "express";
 import { HealthCheckResponse } from "../api-zod";
+import type { ApiRequest, ApiResponse } from "../lib/http";
 
-const router: IRouter = Router();
-
-router.get("/healthz", (_req, res) => {
+export async function handleHealth(_req: ApiRequest, res: ApiResponse) {
   const data = HealthCheckResponse.parse({ status: "ok" });
   res.json(data);
-});
-
-export default router;
+}

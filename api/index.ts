@@ -1,4 +1,3 @@
-import app from "./app";
+import { handleApiRequest } from "./lib/api-handler";
 
-// Handles the /api root in Vercel. Subpaths are served by [...route].ts.
-export default app;
+export default handleApiRequest;

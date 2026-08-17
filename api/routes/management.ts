@@ -1,21 +1,10 @@
-import { Router, type NextFunction, type Request, type Response } from "express";
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { pool } from "../db";
+import { logger } from "../lib/logger";
+import { pathParams, sendError, type ApiRequest, type ApiResponse, type UserRecord, type UserRole } from "../lib/http";
 
-const router = Router();
-
-type Role = "ADMIN" | "SUPERVISOR";
-type UserRecord = { id: string; name: string; email: string; role: Role };
-type AuthRequest = Request & { auth?: UserRecord; token?: string };
-
-const asyncRoute =
-  (handler: (req: Request, res: Response, next: NextFunction) => Promise<void>) =>
-  (req: Request, res: Response, next: NextFunction) =>
-    Promise.resolve(handler(req, res, next)).catch(next);
-
-const sendError = (res: Response, status: number, code: string, message: string) =>
-  res.status(status).json({ success: false, error: { code, message } });
+type Role = UserRole;
 
 const money = (value: unknown) => Number(Number(value ?? 0).toFixed(2));
 
@@ -71,8 +60,16 @@ function verifyPassword(password: string, stored: string) {
   return timingSafeEqual(candidate, Buffer.from(hash, "hex"));
 }
 
-function parseBody<T>(schema: z.ZodType<T>, req: Request, res: Response) {
-  const result = schema.safeParse(req.body);
+function parseBody<T>(schema: z.ZodType<T>, req: ApiRequest, res: ApiResponse) {
+  let raw = req.body;
+  if (typeof raw === "string") {
+    try {
+      raw = JSON.parse(raw);
+    } catch {
+      raw = undefined;
+    }
+  }
+  const result = schema.safeParse(raw);
   if (!result.success) {
     sendError(res, 400, "INVALID_REQUEST", "Request data is invalid.");
     return null;
@@ -80,7 +77,7 @@ function parseBody<T>(schema: z.ZodType<T>, req: Request, res: Response) {
   return result.data;
 }
 
-function parseMonthYear(req: Request, res: Response) {
+function parseMonthYear(req: ApiRequest, res: ApiResponse) {
   const result = monthYearSchema.safeParse(req.query);
   if (!result.success) {
     sendError(res, 400, "INVALID_DATE_RANGE", "Year and month must be valid.");
@@ -152,7 +149,7 @@ async function ensureSeed() {
         basic_salary, allowances, overtime, pf, esic, date_of_joining)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
        ON CONFLICT (id) DO NOTHING`,
-      [id, companyId, employeeNumber, idCard, name, contact, salary, site, role, basicSalary, 1500, 0, 1800, 450, "2025-06-15"],
+      [id, companyId, employeeNumber, idCard, name, contact, site, role, salary, basicSalary, 1500, 0, 1800, 450, "2025-06-15"],
     );
   }
 
@@ -173,11 +170,15 @@ async function ensureSeed() {
   }
 }
 
-async function authenticate(req: Request, res: Response, next: NextFunction) {
+async function authenticate(req: ApiRequest, res: ApiResponse) {
   try {
-    const authorization = req.header("authorization");
+    const rawAuthorization = req.headers.authorization;
+    const authorization = Array.isArray(rawAuthorization) ? rawAuthorization[0] : rawAuthorization;
     const token = authorization?.startsWith("Bearer ") ? authorization.slice(7) : null;
-    if (!token) return sendError(res, 401, "UNAUTHORIZED", "Sign in to continue.");
+    if (!token) {
+      sendError(res, 401, "UNAUTHORIZED", "Sign in to continue.");
+      return false;
+    }
     const result = await pool.query<UserRecord & { expires_at: Date }>(
       `SELECT u.id, u.name, u.email, u.role, s.expires_at
        FROM sessions s JOIN users u ON u.id = s.user_id
@@ -186,26 +187,25 @@ async function authenticate(req: Request, res: Response, next: NextFunction) {
     );
     const user = result.rows[0];
     if (!user || new Date(user.expires_at).getTime() <= Date.now()) {
-      return sendError(res, 401, "UNAUTHORIZED", "Your session has expired.");
+      sendError(res, 401, "UNAUTHORIZED", "Your session has expired.");
+      return false;
     }
-    const authReq = req as AuthRequest;
-    authReq.auth = { id: user.id, name: user.name, email: user.email, role: user.role };
-    authReq.token = token;
-    return next();
+    req.auth = { id: user.id, name: user.name, email: user.email, role: user.role };
+    req.token = token;
+    return true;
   } catch (error) {
-    req.log.error({ err: error }, "Authentication failed");
-    return sendError(res, 500, "AUTH_ERROR", "Unable to verify the session.");
+    logger.error({ err: error }, "Authentication failed");
+    sendError(res, 500, "AUTH_ERROR", "Unable to verify the session.");
+    return false;
   }
 }
 
-function requireRole(...roles: Role[]) {
-  return (req: Request, res: Response, next: NextFunction) => {
-    const user = (req as AuthRequest).auth;
-    if (!user || !roles.includes(user.role)) {
-      return sendError(res, 403, "FORBIDDEN", "You do not have permission for this action.");
-    }
-    return next();
-  };
+function requireRole(req: ApiRequest, res: ApiResponse, ...roles: Role[]) {
+  if (!req.auth || !roles.includes(req.auth.role)) {
+    sendError(res, 403, "FORBIDDEN", "You do not have permission for this action.");
+    return false;
+  }
+  return true;
 }
 
 async function canAccessCompany(user: UserRecord, companyId: string) {
@@ -214,8 +214,8 @@ async function canAccessCompany(user: UserRecord, companyId: string) {
   return (result.rowCount ?? 0) > 0;
 }
 
-async function employeeForRequest(req: Request, res: Response) {
-  const user = (req as AuthRequest).auth!;
+async function employeeForRequest(req: ApiRequest, res: ApiResponse) {
+  const user = req.auth!;
   const result = await pool.query("SELECT * FROM employees WHERE id = $1 AND deleted_at IS NULL", [req.params.employeeId]);
   const employee = result.rows[0];
   if (!employee) {
@@ -258,16 +258,7 @@ function financialPayload(row: Record<string, unknown>) {
   const expense = money(row.expense);
   const dressStock = money(row.dress_stock);
   const balance = totalReceiving + cashReceived - salary - expense;
-  return {
-    totalBilling,
-    totalReceiving,
-    cashReceived,
-    salary,
-    balance,
-    expense,
-    dressStock,
-    profit: balance - dressStock,
-  };
+  return { totalBilling, totalReceiving, cashReceived, salary, balance, expense, dressStock, profit: balance - dressStock };
 }
 
 async function companyPayload(companyId: string) {
@@ -318,244 +309,312 @@ async function salaryPayload(employee: Record<string, unknown>, year: number, mo
   return { year, month, basicSalary, allowances, overtime, grossSalary, advance, fine, pf, esic, totalDeduction, netSalary: grossSalary - totalDeduction };
 }
 
-router.post("/auth/login", asyncRoute(async (req, res) => {
-  await ensureSeed();
-  const body = parseBody(loginSchema, req, res);
-  if (!body) return;
-  const email = body.email.toLowerCase();
-  const password = body.password;
-  const result = await pool.query("SELECT id, name, email, role, password_hash FROM users WHERE lower(email) = $1", [email]);
-  const row = result.rows[0];
-  if (!row || !verifyPassword(password, row.password_hash)) {
-    sendError(res, 401, "INVALID_CREDENTIALS", "Email or password is incorrect.");
-    return;
-  }
-  const token = randomBytes(32).toString("hex");
-  await pool.query(
-    `INSERT INTO sessions (token, user_id, expires_at) VALUES ($1, $2, NOW() + INTERVAL '30 days')`,
-    [token, row.id],
-  );
-  res.json({ token, user: { id: row.id, name: row.name, email: row.email, role: row.role } });
-}));
+function route(req: ApiRequest, method: string, pattern: string) {
+  if (req.method !== method) return null;
+  return pathParams(req.path, pattern);
+}
 
-router.get("/auth/me", authenticate, asyncRoute(async (req, res) => {
-  res.json((req as AuthRequest).auth);
-}));
-
-router.post("/auth/logout", authenticate, asyncRoute(async (req, res) => {
-  await pool.query("DELETE FROM sessions WHERE token = $1", [(req as AuthRequest).token]);
-  res.status(204).send();
-}));
-
-router.get("/companies", authenticate, asyncRoute(async (req, res) => {
-  await ensureSeed();
-  const user = (req as AuthRequest).auth!;
-  const result = user.role === "ADMIN"
-    ? await pool.query("SELECT id FROM companies ORDER BY name")
-    : await pool.query(
-      `SELECT c.id FROM companies c
-       JOIN company_assignments ca ON ca.company_id = c.id
-       WHERE ca.user_id = $1 ORDER BY c.name`,
-      [user.id],
+export async function handleManagement(req: ApiRequest, res: ApiResponse): Promise<boolean> {
+  let params = route(req, "POST", "/auth/login");
+  if (params) {
+    req.params = params;
+    await ensureSeed();
+    const body = parseBody(loginSchema, req, res);
+    if (!body) return true;
+    const result = await pool.query("SELECT id, name, email, role, password_hash FROM users WHERE lower(email) = $1", [body.email.toLowerCase()]);
+    const row = result.rows[0];
+    if (!row || !verifyPassword(body.password, row.password_hash)) {
+      sendError(res, 401, "INVALID_CREDENTIALS", "Email or password is incorrect.");
+      return true;
+    }
+    const token = randomBytes(32).toString("hex");
+    await pool.query(
+      `INSERT INTO sessions (token, user_id, expires_at) VALUES ($1, $2, NOW() + INTERVAL '30 days')`,
+      [token, row.id],
     );
-  const companies = [];
-  for (const row of result.rows) {
-    const company = await companyPayload(row.id);
-    if (company) companies.push(company);
+    res.json({ token, user: { id: row.id, name: row.name, email: row.email, role: row.role } });
+    return true;
   }
-  res.json(companies);
-}));
 
-router.post("/companies", authenticate, requireRole("ADMIN"), asyncRoute(async (req, res) => {
-  const body = parseBody(companySchema, req, res);
-  if (!body) return;
-  const id = `company-${createHash("sha1").update(`${Date.now()}-${body.name}`).digest("hex").slice(0, 10)}`;
-  await pool.query(
-    `INSERT INTO companies (id, name, logo_url, gst, account_no, office_number)
-     VALUES ($1,$2,$3,$4,$5,$6)`,
-    [id, body.name, body.logoUrl ?? null, body.gst ?? "—", body.accountNo ?? "—", body.officeNumber ?? "—"],
-  );
-  res.status(201).json(await companyPayload(id));
-}));
-
-router.get("/companies/:companyId", authenticate, asyncRoute(async (req, res) => {
-  const user = (req as AuthRequest).auth!;
-  const companyId = String(req.params.companyId);
-  if (!(await canAccessCompany(user, companyId))) {
-    sendError(res, 403, "FORBIDDEN", "This company is outside your assigned companies.");
-    return;
+  params = route(req, "GET", "/auth/me");
+  if (params) {
+    req.params = params;
+    if (await authenticate(req, res)) res.json(req.auth);
+    return true;
   }
-  const company = await companyPayload(companyId);
-  if (!company) {
-    sendError(res, 404, "NOT_FOUND", "Company not found.");
-    return;
+
+  params = route(req, "POST", "/auth/logout");
+  if (params) {
+    req.params = params;
+    if (await authenticate(req, res)) res.status(204).send();
+    if (req.token) await pool.query("DELETE FROM sessions WHERE token = $1", [req.token]);
+    return true;
   }
-  res.json(company);
-}));
 
-router.patch("/companies/:companyId", authenticate, requireRole("ADMIN"), asyncRoute(async (req, res) => {
-  const body = parseBody(companySchema, req, res);
-  if (!body) return;
-  const companyId = String(req.params.companyId);
-  await pool.query(
-    `UPDATE companies SET name=$1, logo_url=$2, gst=$3, account_no=$4, office_number=$5, updated_at=NOW() WHERE id=$6`,
-    [body.name, body.logoUrl ?? null, body.gst ?? "—", body.accountNo ?? "—", body.officeNumber ?? "—", companyId],
-  );
-  const company = await companyPayload(companyId);
-  if (!company) {
-    sendError(res, 404, "NOT_FOUND", "Company not found.");
-    return;
+  params = route(req, "GET", "/companies");
+  if (params) {
+    req.params = params;
+    if (!(await authenticate(req, res))) return true;
+    await ensureSeed();
+    const user = req.auth!;
+    const result = user.role === "ADMIN"
+      ? await pool.query("SELECT id FROM companies ORDER BY name")
+      : await pool.query(
+        `SELECT c.id FROM companies c
+         JOIN company_assignments ca ON ca.company_id = c.id
+         WHERE ca.user_id = $1 ORDER BY c.name`,
+        [user.id],
+      );
+    const companies = [];
+    for (const row of result.rows) {
+      const company = await companyPayload(row.id);
+      if (company) companies.push(company);
+    }
+    res.json(companies);
+    return true;
   }
-  res.json(company);
-}));
 
-router.get("/companies/:companyId/employees", authenticate, asyncRoute(async (req, res) => {
-  const user = (req as AuthRequest).auth!;
-  const companyId = String(req.params.companyId);
-  if (!(await canAccessCompany(user, companyId))) {
-    sendError(res, 403, "FORBIDDEN", "This company is outside your assigned companies.");
-    return;
+  params = route(req, "POST", "/companies");
+  if (params) {
+    req.params = params;
+    if (!(await authenticate(req, res)) || !requireRole(req, res, "ADMIN")) return true;
+    const body = parseBody(companySchema, req, res);
+    if (!body) return true;
+    const id = `company-${createHash("sha1").update(`${Date.now()}-${body.name}`).digest("hex").slice(0, 10)}`;
+    await pool.query(
+      `INSERT INTO companies (id, name, logo_url, gst, account_no, office_number)
+       VALUES ($1,$2,$3,$4,$5,$6)`,
+      [id, body.name, body.logoUrl ?? null, body.gst ?? "—", body.accountNo ?? "—", body.officeNumber ?? "—"],
+    );
+    res.status(201).json(await companyPayload(id));
+    return true;
   }
-  const search = String(req.query.search ?? "").trim();
-  const result = await pool.query(
-    `SELECT * FROM employees
-     WHERE company_id = $1 AND deleted_at IS NULL
-     AND ($2 = '' OR name ILIKE '%' || $2 || '%' OR employee_number ILIKE '%' || $2 || '%' OR site ILIKE '%' || $2 || '%' OR id_card ILIKE '%' || $2 || '%')
-     ORDER BY name LIMIT 100`,
-    [companyId, search],
-  );
-  res.json(result.rows.map(employeePayload));
-}));
 
-router.post("/companies/:companyId/employees", authenticate, requireRole("ADMIN"), asyncRoute(async (req, res) => {
-  const body = parseBody(employeeSchema, req, res);
-  if (!body) return;
-  const id = `employee-${randomBytes(8).toString("hex")}`;
-  const numberResult = await pool.query("SELECT COALESCE(MAX(CAST(SUBSTRING(employee_number FROM 5) AS integer)),0)+1 AS next FROM employees");
-  const cardResult = await pool.query("SELECT COALESCE(MAX(CAST(SUBSTRING(id_card FROM 4) AS integer)),0)+1 AS next FROM employees");
-  const employeeNumber = `EMP-${String(numberResult.rows[0].next).padStart(4, "0")}`;
-  const idCard = `ID-${String(cardResult.rows[0].next).padStart(6, "0")}`;
-  await pool.query(
-    `INSERT INTO employees
-     (id, company_id, employee_number, id_card, name, contact, salary, site, role, basic_salary, allowances, overtime, pf, esic, profile_picture_url, date_of_joining)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
-    [id, req.params.companyId, employeeNumber, idCard, body.name, body.contact, body.salary, body.site, body.role, body.basicSalary, body.allowances, body.overtime, body.pf, body.esic, body.profilePictureUrl ?? null, body.dateOfJoining],
-  );
-  const employee = await pool.query("SELECT * FROM employees WHERE id = $1", [id]);
-  res.status(201).json(employeePayload(employee.rows[0]));
-}));
-
-router.get("/employees/:employeeId", authenticate, asyncRoute(async (req, res) => {
-  const employee = await employeeForRequest(req, res);
-  if (employee) res.json(employeePayload(employee));
-}));
-
-router.patch("/employees/:employeeId", authenticate, requireRole("ADMIN"), asyncRoute(async (req, res) => {
-  const body = parseBody(employeeSchema, req, res);
-  if (!body) return;
-  const employee = await employeeForRequest(req, res);
-  if (!employee) return;
-  await pool.query(
-    `UPDATE employees SET name=$1, contact=$2, salary=$3, site=$4, role=$5, basic_salary=$6,
-      allowances=$7, overtime=$8, pf=$9, esic=$10, profile_picture_url=$11, date_of_joining=$12, updated_at=NOW()
-     WHERE id=$13`,
-    [body.name, body.contact, body.salary, body.site, body.role, body.basicSalary, body.allowances, body.overtime, body.pf, body.esic, body.profilePictureUrl ?? null, body.dateOfJoining, req.params.employeeId],
-  );
-  const updated = await pool.query("SELECT * FROM employees WHERE id = $1", [req.params.employeeId]);
-  res.json(employeePayload(updated.rows[0]));
-}));
-
-router.delete("/employees/:employeeId", authenticate, requireRole("ADMIN"), asyncRoute(async (req, res) => {
-  const employee = await employeeForRequest(req, res);
-  if (!employee) return;
-  await pool.query("UPDATE employees SET deleted_at=NOW(), updated_at=NOW() WHERE id=$1", [req.params.employeeId]);
-  res.status(204).send();
-}));
-
-router.get("/employees/:employeeId/attendance", authenticate, asyncRoute(async (req, res) => {
-  const employee = await employeeForRequest(req, res);
-  if (!employee) return;
-  const values = parseMonthYear(req, res);
-  if (!values) return;
-  const { year, month } = values;
-  const result = await pool.query(
-    `SELECT date::text, status FROM attendance WHERE employee_id=$1 AND EXTRACT(YEAR FROM date)=$2 AND EXTRACT(MONTH FROM date)=$3 ORDER BY date`,
-    [req.params.employeeId, year, month],
-  );
-  const records = result.rows;
-  const presentDays = records.filter((row) => row.status === "PRESENT").length;
-  const absentDays = records.filter((row) => row.status === "ABSENT").length;
-  res.json({ year, month, presentDays, absentDays, net: presentDays - absentDays, records });
-}));
-
-router.put("/employees/:employeeId/attendance/:date", authenticate, asyncRoute(async (req, res) => {
-  const body = parseBody(attendanceSchema, req, res);
-  if (!body) return;
-  const employee = await employeeForRequest(req, res);
-  if (!employee) return;
-  const dateValue = new Date(`${req.params.date}T00:00:00Z`);
-  if (Number.isNaN(dateValue.getTime()) || dateValue > new Date()) {
-    sendError(res, 400, "INVALID_DATE", "Future dates cannot be marked as attendance.");
-    return;
+  params = route(req, "GET", "/companies/:companyId");
+  if (params) {
+    req.params = params;
+    if (!(await authenticate(req, res))) return true;
+    const user = req.auth!;
+    if (!(await canAccessCompany(user, req.params.companyId))) {
+      sendError(res, 403, "FORBIDDEN", "This company is outside your assigned companies.");
+      return true;
+    }
+    const company = await companyPayload(req.params.companyId);
+    if (!company) {
+      sendError(res, 404, "NOT_FOUND", "Company not found.");
+      return true;
+    }
+    res.json(company);
+    return true;
   }
-  await pool.query(
-    `INSERT INTO attendance (id, employee_id, date, status) VALUES ($1,$2,$3,$4)
-     ON CONFLICT (id) DO UPDATE SET status=EXCLUDED.status, updated_at=NOW()`,
-    [`attendance-${req.params.employeeId}-${req.params.date}`, req.params.employeeId, req.params.date, body.status],
-  );
-  const summary = await pool.query(
-    `SELECT date::text, status FROM attendance WHERE employee_id=$1 AND EXTRACT(YEAR FROM date)=$2 AND EXTRACT(MONTH FROM date)=$3 ORDER BY date`,
-    [req.params.employeeId, dateValue.getUTCFullYear(), dateValue.getUTCMonth() + 1],
-  );
-  const records = summary.rows;
-  res.json({ year: dateValue.getUTCFullYear(), month: dateValue.getUTCMonth() + 1, presentDays: records.filter((row) => row.status === "PRESENT").length, absentDays: records.filter((row) => row.status === "ABSENT").length, net: records.filter((row) => row.status === "PRESENT").length - records.filter((row) => row.status === "ABSENT").length, records });
-}));
 
-router.get("/employees/:employeeId/salary", authenticate, asyncRoute(async (req, res) => {
-  const employee = await employeeForRequest(req, res);
-  if (!employee) return;
-  const values = parseMonthYear(req, res);
-  if (!values) return;
-  const { year, month } = values;
-  res.json(await salaryPayload(employee, year, month));
-}));
+  params = route(req, "PATCH", "/companies/:companyId");
+  if (params) {
+    req.params = params;
+    if (!(await authenticate(req, res)) || !requireRole(req, res, "ADMIN")) return true;
+    const body = parseBody(companySchema, req, res);
+    if (!body) return true;
+    await pool.query(
+      `UPDATE companies SET name=$1, logo_url=$2, gst=$3, account_no=$4, office_number=$5, updated_at=NOW() WHERE id=$6`,
+      [body.name, body.logoUrl ?? null, body.gst ?? "—", body.accountNo ?? "—", body.officeNumber ?? "—", req.params.companyId],
+    );
+    const company = await companyPayload(req.params.companyId);
+    if (!company) {
+      sendError(res, 404, "NOT_FOUND", "Company not found.");
+      return true;
+    }
+    res.json(company);
+    return true;
+  }
 
-router.post("/employees/:employeeId/salary/transaction", authenticate, requireRole("ADMIN"), asyncRoute(async (req, res) => {
-  const body = parseBody(salaryTransactionSchema, req, res);
-  if (!body) return;
-  const employee = await employeeForRequest(req, res);
-  if (!employee) return;
-  await pool.query(
-    `INSERT INTO salary_transactions (id, employee_id, type, amount, note, month, year) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-    [`salary-${randomBytes(10).toString("hex")}`, req.params.employeeId, body.type, body.amount, body.note, body.month, body.year],
-  );
-  res.status(201).json(await salaryPayload(employee, body.year, body.month));
-}));
+  params = route(req, "GET", "/companies/:companyId/employees");
+  if (params) {
+    req.params = params;
+    if (!(await authenticate(req, res))) return true;
+    const user = req.auth!;
+    if (!(await canAccessCompany(user, req.params.companyId))) {
+      sendError(res, 403, "FORBIDDEN", "This company is outside your assigned companies.");
+      return true;
+    }
+    const search = String(req.query.search ?? "").trim();
+    const result = await pool.query(
+      `SELECT * FROM employees
+       WHERE company_id = $1 AND deleted_at IS NULL
+       AND ($2 = '' OR name ILIKE '%' || $2 || '%' OR employee_number ILIKE '%' || $2 || '%' OR site ILIKE '%' || $2 || '%' OR id_card ILIKE '%' || $2 || '%')
+       ORDER BY name LIMIT 100`,
+      [req.params.companyId, search],
+    );
+    res.json(result.rows.map(employeePayload));
+    return true;
+  }
 
-router.get("/account-sheet/:year/:month", authenticate, requireRole("ADMIN"), asyncRoute(async (req, res) => {
-  const year = Number(req.params.year);
-  const month = Number(req.params.month);
-  const result = await pool.query(
-    `SELECT c.id AS company_id, c.name AS company_name,
-      COALESCE(a.total_billing,0) AS total_billing, COALESCE(a.total_receiving,0) AS total_receiving,
-      COALESCE(a.cash_received,0) AS cash_received, COALESCE(a.salary,0) AS salary,
-      COALESCE(a.expense,0) AS expense, COALESCE(a.dress_stock,0) AS dress_stock
-     FROM companies c LEFT JOIN account_sheets a ON a.company_id=c.id AND a.year=$1 AND a.month=$2
-     ORDER BY c.name`,
-    [year, month],
-  );
-  const rows = result.rows.map((row) => ({ companyId: row.company_id, companyName: row.company_name, ...financialPayload(row) }));
-  const totals = rows.reduce((acc, row) => ({
-    totalBilling: acc.totalBilling + row.totalBilling,
-    totalReceiving: acc.totalReceiving + row.totalReceiving,
-    cashReceived: acc.cashReceived + row.cashReceived,
-    salary: acc.salary + row.salary,
-    balance: acc.balance + row.balance,
-    expense: acc.expense + row.expense,
-    dressStock: acc.dressStock + row.dressStock,
-    profit: acc.profit + row.profit,
-  }), { totalBilling: 0, totalReceiving: 0, cashReceived: 0, salary: 0, balance: 0, expense: 0, dressStock: 0, profit: 0 });
-  res.json({ year, month, rows, totals });
-}));
+  params = route(req, "POST", "/companies/:companyId/employees");
+  if (params) {
+    req.params = params;
+    if (!(await authenticate(req, res)) || !requireRole(req, res, "ADMIN")) return true;
+    const body = parseBody(employeeSchema, req, res);
+    if (!body) return true;
+    const id = `employee-${randomBytes(8).toString("hex")}`;
+    const numberResult = await pool.query("SELECT COALESCE(MAX(CAST(SUBSTRING(employee_number FROM 5) AS integer)),0)+1 AS next FROM employees");
+    const cardResult = await pool.query("SELECT COALESCE(MAX(CAST(SUBSTRING(id_card FROM 4) AS integer)),0)+1 AS next FROM employees");
+    const employeeNumber = `EMP-${String(numberResult.rows[0].next).padStart(4, "0")}`;
+    const idCard = `ID-${String(cardResult.rows[0].next).padStart(6, "0")}`;
+    await pool.query(
+      `INSERT INTO employees
+       (id, company_id, employee_number, id_card, name, contact, salary, site, role, basic_salary, allowances, overtime, pf, esic, profile_picture_url, date_of_joining)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+      [id, req.params.companyId, employeeNumber, idCard, body.name, body.contact, body.salary, body.site, body.role, body.basicSalary, body.allowances, body.overtime, body.pf, body.esic, body.profilePictureUrl ?? null, body.dateOfJoining],
+    );
+    const employee = await pool.query("SELECT * FROM employees WHERE id = $1", [id]);
+    res.status(201).json(employeePayload(employee.rows[0]));
+    return true;
+  }
 
-export default router;
+  params = route(req, "GET", "/employees/:employeeId");
+  if (params) {
+    req.params = params;
+    if (!(await authenticate(req, res))) return true;
+    const employee = await employeeForRequest(req, res);
+    if (employee) res.json(employeePayload(employee));
+    return true;
+  }
+
+  params = route(req, "PATCH", "/employees/:employeeId");
+  if (params) {
+    req.params = params;
+    if (!(await authenticate(req, res)) || !requireRole(req, res, "ADMIN")) return true;
+    const body = parseBody(employeeSchema, req, res);
+    if (!body) return true;
+    const employee = await employeeForRequest(req, res);
+    if (!employee) return true;
+    await pool.query(
+      `UPDATE employees SET name=$1, contact=$2, salary=$3, site=$4, role=$5, basic_salary=$6,
+       allowances=$7, overtime=$8, pf=$9, esic=$10, profile_picture_url=$11, date_of_joining=$12, updated_at=NOW()
+       WHERE id=$13`,
+      [body.name, body.contact, body.salary, body.site, body.role, body.basicSalary, body.allowances, body.overtime, body.pf, body.esic, body.profilePictureUrl ?? null, body.dateOfJoining, req.params.employeeId],
+    );
+    const updated = await pool.query("SELECT * FROM employees WHERE id = $1", [req.params.employeeId]);
+    res.json(employeePayload(updated.rows[0]));
+    return true;
+  }
+
+  params = route(req, "DELETE", "/employees/:employeeId");
+  if (params) {
+    req.params = params;
+    if (!(await authenticate(req, res)) || !requireRole(req, res, "ADMIN")) return true;
+    const employee = await employeeForRequest(req, res);
+    if (!employee) return true;
+    await pool.query("UPDATE employees SET deleted_at=NOW(), updated_at=NOW() WHERE id=$1", [req.params.employeeId]);
+    res.status(204).send();
+    return true;
+  }
+
+  params = route(req, "GET", "/employees/:employeeId/attendance");
+  if (params) {
+    req.params = params;
+    if (!(await authenticate(req, res))) return true;
+    const employee = await employeeForRequest(req, res);
+    if (!employee) return true;
+    const values = parseMonthYear(req, res);
+    if (!values) return true;
+    const { year, month } = values;
+    const result = await pool.query(
+      `SELECT date::text, status FROM attendance WHERE employee_id=$1 AND EXTRACT(YEAR FROM date)=$2 AND EXTRACT(MONTH FROM date)=$3 ORDER BY date`,
+      [req.params.employeeId, year, month],
+    );
+    const records = result.rows;
+    const presentDays = records.filter((row) => row.status === "PRESENT").length;
+    const absentDays = records.filter((row) => row.status === "ABSENT").length;
+    res.json({ year, month, presentDays, absentDays, net: presentDays - absentDays, records });
+    return true;
+  }
+
+  params = route(req, "PUT", "/employees/:employeeId/attendance/:date");
+  if (params) {
+    req.params = params;
+    if (!(await authenticate(req, res))) return true;
+    const body = parseBody(attendanceSchema, req, res);
+    if (!body) return true;
+    const employee = await employeeForRequest(req, res);
+    if (!employee) return true;
+    const dateValue = new Date(`${req.params.date}T00:00:00Z`);
+    if (Number.isNaN(dateValue.getTime()) || dateValue > new Date()) {
+      sendError(res, 400, "INVALID_DATE", "Future dates cannot be marked as attendance.");
+      return true;
+    }
+    await pool.query(
+      `INSERT INTO attendance (id, employee_id, date, status) VALUES ($1,$2,$3,$4)
+       ON CONFLICT (id) DO UPDATE SET status=EXCLUDED.status, updated_at=NOW()`,
+      [`attendance-${req.params.employeeId}-${req.params.date}`, req.params.employeeId, req.params.date, body.status],
+    );
+    const summary = await pool.query(
+      `SELECT date::text, status FROM attendance WHERE employee_id=$1 AND EXTRACT(YEAR FROM date)=$2 AND EXTRACT(MONTH FROM date)=$3 ORDER BY date`,
+      [req.params.employeeId, dateValue.getUTCFullYear(), dateValue.getUTCMonth() + 1],
+    );
+    const records = summary.rows;
+    const presentDays = records.filter((row) => row.status === "PRESENT").length;
+    const absentDays = records.filter((row) => row.status === "ABSENT").length;
+    res.json({ year: dateValue.getUTCFullYear(), month: dateValue.getUTCMonth() + 1, presentDays, absentDays, net: presentDays - absentDays, records });
+    return true;
+  }
+
+  params = route(req, "GET", "/employees/:employeeId/salary");
+  if (params) {
+    req.params = params;
+    if (!(await authenticate(req, res))) return true;
+    const employee = await employeeForRequest(req, res);
+    if (!employee) return true;
+    const values = parseMonthYear(req, res);
+    if (!values) return true;
+    res.json(await salaryPayload(employee, values.year, values.month));
+    return true;
+  }
+
+  params = route(req, "POST", "/employees/:employeeId/salary/transaction");
+  if (params) {
+    req.params = params;
+    if (!(await authenticate(req, res)) || !requireRole(req, res, "ADMIN")) return true;
+    const body = parseBody(salaryTransactionSchema, req, res);
+    if (!body) return true;
+    const employee = await employeeForRequest(req, res);
+    if (!employee) return true;
+    await pool.query(
+      `INSERT INTO salary_transactions (id, employee_id, type, amount, note, month, year) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [`salary-${randomBytes(10).toString("hex")}`, req.params.employeeId, body.type, body.amount, body.note, body.month, body.year],
+    );
+    res.status(201).json(await salaryPayload(employee, body.year, body.month));
+    return true;
+  }
+
+  params = route(req, "GET", "/account-sheet/:year/:month");
+  if (params) {
+    req.params = params;
+    if (!(await authenticate(req, res)) || !requireRole(req, res, "ADMIN")) return true;
+    const year = Number(req.params.year);
+    const month = Number(req.params.month);
+    const result = await pool.query(
+      `SELECT c.id AS company_id, c.name AS company_name,
+       COALESCE(a.total_billing,0) AS total_billing, COALESCE(a.total_receiving,0) AS total_receiving,
+       COALESCE(a.cash_received,0) AS cash_received, COALESCE(a.salary,0) AS salary,
+       COALESCE(a.expense,0) AS expense, COALESCE(a.dress_stock,0) AS dress_stock
+       FROM companies c LEFT JOIN account_sheets a ON a.company_id=c.id AND a.year=$1 AND a.month=$2
+       ORDER BY c.name`,
+      [year, month],
+    );
+    const rows = result.rows.map((row) => ({ companyId: row.company_id, companyName: row.company_name, ...financialPayload(row) }));
+    const totals = rows.reduce((acc, row) => ({
+      totalBilling: acc.totalBilling + row.totalBilling,
+      totalReceiving: acc.totalReceiving + row.totalReceiving,
+      cashReceived: acc.cashReceived + row.cashReceived,
+      salary: acc.salary + row.salary,
+      balance: acc.balance + row.balance,
+      expense: acc.expense + row.expense,
+      dressStock: acc.dressStock + row.dressStock,
+      profit: acc.profit + row.profit,
+    }), { totalBilling: 0, totalReceiving: 0, cashReceived: 0, salary: 0, balance: 0, expense: 0, dressStock: 0, profit: 0 });
+    res.json({ year, month, rows, totals });
+    return true;
+  }
+
+  return false;
+}

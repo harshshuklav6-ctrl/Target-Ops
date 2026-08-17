@@ -35,21 +35,20 @@ The separate server/API source lives in `api/`; its Vercel entrypoint is `api/in
 ```bash
 npm run typecheck
 npm run build
-npm run api:dev
+npm run api:typecheck
 ```
 
-Set `EXPO_PUBLIC_API_URL` for the API base URL. The local API also requires `PORT` and `DATABASE_URL`.
+Set `EXPO_PUBLIC_API_URL` to the deployed Vercel API base URL.
 
 For Vercel, configure `DATABASE_URL` as a server-only environment variable. Do not
 prefix it or any other server secret with `EXPO_PUBLIC_`. The Vercel deployment
-uses `api/index.ts` for `/api` and `api/[...route].ts` for the API subpaths; it
-does not run `api/server.ts`.
+uses `api/index.ts` and `api/[...route].ts` as serverless functions.
 
 ### Deployment split
 
 **Deployed to Vercel**
 
-- `api/app.ts`
+- `api/lib/`
 - `api/routes/`
 - `api/db/`
 - `api/index.ts`
