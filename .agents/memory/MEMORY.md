@@ -1,1 +1,0 @@
-- [Local Expo backend](local-expo-backend.md) — Android emulator API routing and local backend startup require separate runtime configuration.

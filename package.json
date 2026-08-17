@@ -7,6 +7,7 @@
     "start": "expo start",
     "android": "expo start --android",
     "ios": "expo start --ios",
+    "api:dev": "vercel dev --listen 5000",
     "typecheck": "tsc --noEmit",
     "build": "expo export --platform android",
     "api:typecheck": "tsc -p tsconfig.api.json --noEmit"
@@ -57,6 +58,10 @@
     "@types/react": "~19.1.10",
     "babel-preset-expo": "~54.0.12",
     "tsx": "^4.21.0",
-    "typescript": "~5.9.2"
+    "typescript": "~5.9.2",
+    "vercel": "^59.1.3"
+  },
+  "overrides": {
+    "tar": "7.5.22"
   }
 }

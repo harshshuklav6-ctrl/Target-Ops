@@ -10,6 +10,10 @@ expertMode = true
 localPort = 8081
 externalPort = 80
 
+[[ports]]
+localPort = 5000
+externalPort = 5000
+
 [workflows]
 runButton = "Project"
 
@@ -22,6 +26,10 @@ author = "agent"
 task = "workflow.run"
 args = "Expo development server"
 
+[[workflows.workflow.tasks]]
+task = "workflow.run"
+args = "Local Vercel API"
+
 [[workflows.workflow]]
 name = "Expo development server"
 author = "agent"
@@ -33,6 +41,18 @@ outputType = "console"
 task = "shell.exec"
 args = "npx expo start --web --port 8081"
 waitForPort = 8081
+
+[[workflows.workflow]]
+name = "Local Vercel API"
+author = "agent"
+
+[workflows.workflow.metadata]
+outputType = "console"
+
+[[workflows.workflow.tasks]]
+task = "shell.exec"
+args = "npm run api:dev"
+waitForPort = 5000
 
 [userenv]
 
