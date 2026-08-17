@@ -1,4 +1,5 @@
 import React, { useEffect } from "react";
+import { Platform } from "react-native";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { setAuthTokenGetter, setBaseUrl } from "@/api-client";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -12,7 +13,7 @@ import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 
 SplashScreen.preventAutoHideAsync();
-const apiUrl = process.env.EXPO_PUBLIC_API_URL ?? null;
+const apiUrl = Platform.OS === "web" ? "http://127.0.0.1:5000" : (process.env.EXPO_PUBLIC_API_URL ?? null);
 setBaseUrl(apiUrl);
 setAuthTokenGetter(getToken);
 const queryClient = new QueryClient();
