@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
+import { fonts } from "@/constants/fonts";
 
 export function Screen({ children, scroll = true }: { children: ReactNode; scroll?: boolean }) {
   const colors = useColors();
@@ -142,25 +143,25 @@ const styles = StyleSheet.create({
   headerLeft: { flexDirection: "row", alignItems: "center", gap: 12 },
   brandMark: { width: 34, height: 34, borderRadius: 12, alignItems: "center", justifyContent: "center" },
   iconButton: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
-  headerTitle: { fontSize: 23, fontFamily: "Inter_700Bold", letterSpacing: -0.5 },
-  headerSubtitle: { fontSize: 12, fontFamily: "Inter_500Medium", marginTop: 2 },
+  headerTitle: { ...fonts.bold, fontSize: 23, letterSpacing: -0.5 },
+  headerSubtitle: { ...fonts.medium, fontSize: 12, marginTop: 2 },
   segmented: { flexDirection: "row", padding: 4, borderRadius: 16, borderWidth: 1, marginBottom: 18 },
   segment: { flex: 1, alignItems: "center", paddingVertical: 11, borderRadius: 12 },
-  segmentText: { fontFamily: "Inter_600SemiBold", fontSize: 12 },
+  segmentText: { ...fonts.semibold, fontSize: 12 },
   primaryButton: { minHeight: 48, borderRadius: 15, paddingHorizontal: 18, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
-  primaryButtonText: { fontFamily: "Inter_700Bold", fontSize: 14 },
+  primaryButtonText: { ...fonts.bold, fontSize: 14 },
   ghostButton: { minHeight: 42, borderRadius: 13, borderWidth: 1, paddingHorizontal: 15, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7 },
-  ghostButtonText: { fontFamily: "Inter_600SemiBold", fontSize: 13 },
+  ghostButtonText: { ...fonts.semibold, fontSize: 13 },
   fieldWrap: { gap: 7, marginBottom: 14 },
-  fieldLabel: { fontSize: 12, fontFamily: "Inter_600SemiBold", textTransform: "uppercase", letterSpacing: 0.7 },
+  fieldLabel: { ...fonts.semibold, fontSize: 12, textTransform: "uppercase", letterSpacing: 0.7 },
   fieldContainer: { height: 50, borderRadius: 14, borderWidth: 1, flexDirection: "row", alignItems: "center" },
-  field: { flex: 1, height: "100%", paddingHorizontal: 15, fontSize: 15, fontFamily: "Inter_500Medium" },
+  field: { ...fonts.medium, flex: 1, height: "100%", paddingHorizontal: 15, fontSize: 15 },
   passwordVisibilityButton: { width: 50, height: "100%", alignItems: "center", justifyContent: "center" },
   state: { alignItems: "center", justifyContent: "center", gap: 12, paddingVertical: 70 },
-  stateText: { fontFamily: "Inter_500Medium", fontSize: 14, textAlign: "center" },
+  stateText: { ...fonts.medium, fontSize: 14, textAlign: "center" },
   empty: { alignItems: "center", paddingVertical: 65, gap: 9 },
-  emptyTitle: { fontFamily: "Inter_700Bold", fontSize: 16 },
-  emptyText: { fontFamily: "Inter_400Regular", fontSize: 13, textAlign: "center", maxWidth: 270 },
+  emptyTitle: { ...fonts.bold, fontSize: 16 },
+  emptyText: { ...fonts.regular, fontSize: 13, textAlign: "center", maxWidth: 270 },
   avatar: { alignItems: "center", justifyContent: "center" },
-  avatarText: { fontFamily: "Inter_700Bold", fontSize: 14 },
+  avatarText: { ...fonts.bold, fontSize: 14 },
 });

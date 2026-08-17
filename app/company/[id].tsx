@@ -8,6 +8,7 @@ import { KeyboardAwareScrollViewCompat } from "@/components/KeyboardAwareScrollV
 import { Avatar, EmptyState, ErrorState, Field, formatMoney, GhostButton, Header, LoadingState, PrimaryButton, Screen, SegmentedControl } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
 import { useColors } from "@/hooks/useColors";
+import { fonts } from "@/constants/fonts";
 
 export default function CompanyScreen() {
   const colors = useColors();
@@ -72,33 +73,33 @@ function AddEmployeeModal({ companyId, visible, onClose, onCreated }: { companyI
 
 const styles = StyleSheet.create({
   employeeHeading: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 13 },
-  sectionTitle: { fontFamily: "Inter_700Bold", fontSize: 18 },
-  sectionHint: { fontFamily: "Inter_400Regular", fontSize: 12, marginTop: 4 },
+  sectionTitle: { ...fonts.bold, fontSize: 18 },
+  sectionHint: { ...fonts.regular, fontSize: 12, marginTop: 4 },
   addButton: { flexDirection: "row", alignItems: "center", gap: 6, borderRadius: 13, paddingHorizontal: 13, paddingVertical: 10 },
-  addText: { fontFamily: "Inter_700Bold", fontSize: 12 },
+  addText: { ...fonts.bold, fontSize: 12 },
   employeeList: { gap: 10, paddingBottom: 24 },
   employeeRow: { flexDirection: "row", alignItems: "center", gap: 12, padding: 12, borderWidth: 1, borderRadius: 18 },
-  employeeName: { fontFamily: "Inter_700Bold", fontSize: 14 },
-  employeeMeta: { fontFamily: "Inter_400Regular", fontSize: 12, marginTop: 4 },
+  employeeName: { ...fonts.bold, fontSize: 14 },
+  employeeMeta: { ...fonts.regular, fontSize: 12, marginTop: 4 },
   rowRight: { alignItems: "flex-end", gap: 8 },
   rolePill: { borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4 },
-  roleText: { fontFamily: "Inter_700Bold", fontSize: 10 },
+  roleText: { ...fonts.bold, fontSize: 10 },
   identityCard: { flexDirection: "row", alignItems: "center", gap: 14, padding: 16, borderRadius: 20, borderWidth: 1, marginBottom: 12 },
-  companyTitle: { fontFamily: "Inter_700Bold", fontSize: 17, lineHeight: 22 },
-  companyMeta: { fontFamily: "Inter_400Regular", fontSize: 12, marginTop: 4 },
+  companyTitle: { ...fonts.bold, fontSize: 17, lineHeight: 22 },
+  companyMeta: { ...fonts.regular, fontSize: 12, marginTop: 4 },
   detailsGrid: { flexDirection: "row", flexWrap: "wrap", gap: 9, marginBottom: 23 },
   detail: { width: "48%", borderRadius: 14, padding: 12 },
-  detailLabel: { fontFamily: "Inter_600SemiBold", fontSize: 10, textTransform: "uppercase", letterSpacing: 0.5 },
-  detailValue: { fontFamily: "Inter_600SemiBold", fontSize: 13, marginTop: 6 },
+  detailLabel: { ...fonts.semibold, fontSize: 10, textTransform: "uppercase", letterSpacing: 0.5 },
+  detailValue: { ...fonts.semibold, fontSize: 13, marginTop: 6 },
   financeGrid: { flexDirection: "row", flexWrap: "wrap", gap: 9 },
   financeCard: { width: "48%", borderWidth: 1, borderRadius: 16, padding: 13 },
-  financeLabel: { fontFamily: "Inter_500Medium", fontSize: 11 },
-  financeValue: { fontFamily: "Inter_700Bold", fontSize: 16, marginTop: 7 },
+  financeLabel: { ...fonts.medium, fontSize: 11 },
+  financeValue: { ...fonts.bold, fontSize: 16, marginTop: 7 },
   modalContent: { padding: 20, paddingTop: 28, paddingBottom: 34 },
   modalHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 24 },
-  modalTitle: { fontFamily: "Inter_700Bold", fontSize: 24 },
-  fieldLabel: { fontSize: 12, fontFamily: "Inter_600SemiBold", textTransform: "uppercase", letterSpacing: 0.7, marginBottom: 8 },
+  modalTitle: { ...fonts.bold, fontSize: 24 },
+  fieldLabel: { ...fonts.semibold, fontSize: 12, textTransform: "uppercase", letterSpacing: 0.7, marginBottom: 8 },
   roleOptions: { flexDirection: "row", gap: 9, marginBottom: 20 },
   roleOption: { flex: 1, padding: 14, borderRadius: 14, borderWidth: 1, alignItems: "center" },
-  roleOptionText: { fontFamily: "Inter_600SemiBold", fontSize: 12 },
+  roleOptionText: { ...fonts.semibold, fontSize: 12 },
 });

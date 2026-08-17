@@ -7,6 +7,7 @@ import { Field, PrimaryButton } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
 import { useColors } from "@/hooks/useColors";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { fonts } from "@/constants/fonts";
 
 export default function LoginScreen() {
   const colors = useColors();
@@ -59,13 +60,13 @@ const styles = StyleSheet.create({
   container: { flexGrow: 1, paddingHorizontal: 22, justifyContent: "center" },
   brandRow: { flexDirection: "row", alignItems: "center", gap: 11, marginBottom: 44 },
   brandMark: { width: 45, height: 45, borderRadius: 16, alignItems: "center", justifyContent: "center" },
-  brandName: { fontFamily: "Inter_700Bold", fontSize: 16, letterSpacing: 2.4 },
-  eyebrow: { fontFamily: "Inter_700Bold", fontSize: 11, letterSpacing: 1.6, marginBottom: 12 },
-  title: { fontFamily: "Inter_700Bold", fontSize: 34, lineHeight: 39, letterSpacing: -1.1 },
-  subtitle: { fontFamily: "Inter_400Regular", fontSize: 15, lineHeight: 23, marginTop: 16, maxWidth: 330 },
+  brandName: { ...fonts.bold, fontSize: 16, letterSpacing: 2.4 },
+  eyebrow: { ...fonts.bold, fontSize: 11, letterSpacing: 1.6, marginBottom: 12 },
+  title: { ...fonts.bold, fontSize: 34, lineHeight: 39, letterSpacing: -1.1 },
+  subtitle: { ...fonts.regular, fontSize: 15, lineHeight: 23, marginTop: 16, maxWidth: 330 },
   formCard: { borderWidth: 1, borderRadius: 24, padding: 20, marginTop: 30 },
-  formTitle: { fontFamily: "Inter_700Bold", fontSize: 19 },
-  formHint: { fontFamily: "Inter_400Regular", fontSize: 13, marginTop: 5 },
+  formTitle: { ...fonts.bold, fontSize: 19 },
+  formHint: { ...fonts.regular, fontSize: 13, marginTop: 5 },
   demoRow: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, marginTop: 18 },
-  demoText: { fontFamily: "Inter_400Regular", fontSize: 11 },
+  demoText: { ...fonts.regular, fontSize: 11 },
 });

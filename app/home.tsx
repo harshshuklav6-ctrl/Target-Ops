@@ -7,6 +7,7 @@ import type { AccountSheet, AccountSheetRow, Company } from "@/api-client";
 import { useAuth } from "@/context/AuthContext";
 import { Avatar, ErrorState, formatMoney, Header, LoadingState, SegmentedControl, Screen, GhostButton } from "@/components/ui";
 import { useColors } from "@/hooks/useColors";
+import { fonts } from "@/constants/fonts";
 
 export default function HomeScreen() {
   const colors = useColors();
@@ -64,22 +65,22 @@ function AccountSheet({ data, loading, error, retry }: { data?: AccountSheet; lo
 
 const styles = StyleSheet.create({
   assignedBanner: { flexDirection: "row", alignItems: "center", gap: 9, padding: 13, borderRadius: 15, marginBottom: 14 },
-  assignedText: { fontFamily: "Inter_600SemiBold", fontSize: 13 },
+  assignedText: { ...fonts.semibold, fontSize: 13 },
   list: { gap: 12, paddingBottom: 25 },
   companyCard: { minHeight: 108, borderRadius: 20, borderWidth: 1, padding: 14, flexDirection: "row", alignItems: "center", gap: 14 },
   logoTile: { width: 78, height: 78, borderRadius: 18, alignItems: "center", justifyContent: "center" },
   companyInfo: { flex: 1, minWidth: 0 },
-  companyName: { fontFamily: "Inter_700Bold", fontSize: 14, lineHeight: 19 },
+  companyName: { ...fonts.bold, fontSize: 14, lineHeight: 19 },
   cardFooter: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 10 },
-  employeeCount: { fontFamily: "Inter_500Medium", fontSize: 11 },
+  employeeCount: { ...fonts.medium, fontSize: 11 },
   sheetHeading: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 15 },
-  sheetTitle: { fontFamily: "Inter_700Bold", fontSize: 20 },
-  sheetSubtitle: { fontFamily: "Inter_400Regular", fontSize: 12, marginTop: 3 },
+  sheetTitle: { ...fonts.bold, fontSize: 20 },
+  sheetSubtitle: { ...fonts.regular, fontSize: 12, marginTop: 3 },
   monthBadge: { width: 38, height: 38, borderRadius: 13, alignItems: "center", justifyContent: "center" },
   tableWrap: { flex: 1, borderRadius: 18, overflow: "hidden", borderWidth: 1, borderColor: "#233543" },
   tableRow: { flexDirection: "row", alignItems: "center", minHeight: 66, borderBottomColor: "#233543", borderBottomWidth: 1, paddingHorizontal: 12, gap: 0 },
-  tableHeader: { width: 105, fontFamily: "Inter_700Bold", fontSize: 10 },
-  tableCell: { width: 105, fontFamily: "Inter_500Medium", fontSize: 12 },
+  tableHeader: { ...fonts.bold, width: 105, fontSize: 10 },
+  tableCell: { ...fonts.medium, width: 105, fontSize: 12 },
   companyCell: { width: 180 },
-  totalCell: { width: 105, fontFamily: "Inter_700Bold", fontSize: 12 },
+  totalCell: { ...fonts.bold, width: 105, fontSize: 12 },
 });
