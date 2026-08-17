@@ -170,6 +170,7 @@ async function ensureSeed() {
   }
 }
 
+
 async function authenticate(req: ApiRequest, res: ApiResponse) {
   try {
     const rawAuthorization = req.headers.authorization;
